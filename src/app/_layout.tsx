@@ -2,6 +2,7 @@ import "../../global.css";
 
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
 import { SessionProvider, useSession } from "@/context/session";
+import { QueryProvider } from "@/lib/query/provider";
 import { useFonts } from "expo-font";
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
 import { Stack } from "expo-router/stack";
@@ -34,20 +35,28 @@ export default function RootLayout() {
   }
 
   return (
-    <SessionProvider>
-      <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
-        <AnimatedSplashOverlay />
-        <RootNavigator />
-      </ThemeProvider>
-    </SessionProvider>
+    <QueryProvider>
+      <SessionProvider>
+        <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
+          <AnimatedSplashOverlay />
+          <RootNavigator />
+        </ThemeProvider>
+      </SessionProvider>
+    </QueryProvider>
   );
 }
 
 function RootNavigator() {
   const { colorScheme } = useColorScheme();
-  const { access } = useSession();
+  const { access, isHydrating } = useSession();
   const entered = access !== null;
   const signedIn = access === "signed-in";
+
+  // Hold the navigator until the stored session has been read, so a signed-in
+  // user never sees the auth screen flash on cold start.
+  if (isHydrating) {
+    return null;
+  }
 
   return (
     <Stack

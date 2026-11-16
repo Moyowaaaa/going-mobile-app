@@ -87,8 +87,17 @@ const supportItems: MenuItem[] = [
 ];
 
 export default function ProfileScreen() {
-  const { signOut } = useSession();
+  const { signOut, user } = useSession();
   const { colorScheme, setColorScheme } = useColorScheme();
+
+  // A guest keeps the stand-in identity; a signed-in user shows their own.
+  const accountName = user
+    ? `${user.firstName} ${user.lastName}`.trim()
+    : profile.name;
+  const accountEmail = user?.email ?? profile.email;
+  const initials = user
+    ? `${user.firstName.charAt(0)}${user.lastName.charAt(0)}`.toUpperCase()
+    : profile.initials;
   const isDark = colorScheme === "dark";
   const [pushEnabled, setPushEnabled] = useState(true);
 
@@ -157,16 +166,16 @@ export default function ProfileScreen() {
                 <Text
                   style={{ fontFamily: DisplayFont }}
                   className="text-2xl font-bold tracking-[-0.8px] text-white">
-                  {profile.initials}
+                  {initials}
                 </Text>
               </View>
 
               <View className="min-w-0 flex-1">
                 <Text numberOfLines={1} className="text-xl font-bold text-white">
-                  {profile.name}
+                  {accountName}
                 </Text>
                 <Text numberOfLines={1} className="mt-0.5 text-sm text-white/60">
-                  {profile.email}
+                  {accountEmail}
                 </Text>
               </View>
             </View>

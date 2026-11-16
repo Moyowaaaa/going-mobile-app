@@ -8,7 +8,10 @@
     "scheme": "goingweb",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "infoPlist": {
+        "UIViewControllerBasedStatusBarAppearance": true
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -34,11 +37,26 @@
               {
                 "fontFamily": "PlusJakartaSans",
                 "fontDefinitions": [
-                  { "path": "./assets/fonts/PlusJakartaSans-Variable.ttf", "weight": 400 },
-                  { "path": "./assets/fonts/PlusJakartaSans-Variable.ttf", "weight": 500 },
-                  { "path": "./assets/fonts/PlusJakartaSans-Variable.ttf", "weight": 600 },
-                  { "path": "./assets/fonts/PlusJakartaSans-Variable.ttf", "weight": 700 },
-                  { "path": "./assets/fonts/PlusJakartaSans-Variable.ttf", "weight": 800 },
+                  {
+                    "path": "./assets/fonts/PlusJakartaSans-Variable.ttf",
+                    "weight": 400
+                  },
+                  {
+                    "path": "./assets/fonts/PlusJakartaSans-Variable.ttf",
+                    "weight": 500
+                  },
+                  {
+                    "path": "./assets/fonts/PlusJakartaSans-Variable.ttf",
+                    "weight": 600
+                  },
+                  {
+                    "path": "./assets/fonts/PlusJakartaSans-Variable.ttf",
+                    "weight": 700
+                  },
+                  {
+                    "path": "./assets/fonts/PlusJakartaSans-Variable.ttf",
+                    "weight": 800
+                  },
                   {
                     "path": "./assets/fonts/PlusJakartaSans-VariableItalic.ttf",
                     "weight": 400,
@@ -70,7 +88,8 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

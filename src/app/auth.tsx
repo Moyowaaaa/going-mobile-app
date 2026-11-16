@@ -1,11 +1,14 @@
 import { useSession } from "@/context/session";
 import { DisplayFont } from "@/constants/theme";
+import { useLogin, useRegister } from "@/hooks/api/use-auth";
+import { ApiError } from "@/lib/api";
+import { showAlert } from "@/lib/alert";
 import { router, useLocalSearchParams } from "expo-router";
 import { ArrowRight, Mail, Moon, Sun, Ticket } from "lucide-react-native";
 import { useColorScheme } from "nativewind";
 import { useState } from "react";
 import {
-  Alert,
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,6 +21,18 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 type Mode = "signin" | "signup";
+
+function describeError(error: unknown) {
+  if (error instanceof ApiError) {
+    return error.messages.join("\n");
+  }
+
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return "Something went wrong. Please try again.";
+}
 
 function continuePath(next: string | string[] | undefined) {
   const value = Array.isArray(next) ? next[0] : next;
@@ -87,7 +102,10 @@ function BrandPanel() {
 }
 
 export default function AuthPage() {
-  const { signIn, skip } = useSession();
+  const { skip } = useSession();
+  const login = useLogin();
+  const register = useRegister();
+  const pending = login.isPending || register.isPending;
   const { next } = useLocalSearchParams<{ next?: string }>();
   const { colorScheme, toggleColorScheme } = useColorScheme();
   const isDark = colorScheme === "dark";
@@ -96,23 +114,56 @@ export default function AuthPage() {
   const { width } = useWindowDimensions();
   const wide = width >= 960;
   const [mode, setMode] = useState<Mode>("signin");
-  const [name, setName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   const prompted = continuePath(next) !== "/";
 
-  function submit() {
-    if (mode === "signup" && name.trim().length === 0) {
-      Alert.alert("Add your name", "We use it on your tickets and profile.");
+  async function submit() {
+    if (pending) {
       return;
     }
-    if (!email.includes("@") || password.length === 0) {
-      Alert.alert("Check your details", "Enter an email and a password to continue.");
+
+    const address = email.trim().toLowerCase();
+    const first = firstName.trim();
+    const last = lastName.trim();
+
+    if (mode === "signup" && (first.length === 0 || last.length === 0)) {
+      showAlert("Add your name", "We use it on your tickets and profile.");
       return;
     }
-    signIn();
-    router.replace(continuePath(next));
+
+    if (!address.includes("@") || address.length < 5) {
+      showAlert("Check your details", "Enter a valid email address.");
+      return;
+    }
+
+    if (password.length < 8) {
+      showAlert("Check your password", "Passwords are at least 8 characters.");
+      return;
+    }
+
+    try {
+      if (mode === "signup") {
+        await register.mutateAsync({
+          email: address,
+          password,
+          firstName: first,
+          lastName: last,
+        });
+      } else {
+        await login.mutateAsync({ email: address, password });
+      }
+
+      router.replace(continuePath(next));
+    } catch (error) {
+      showAlert(
+        mode === "signup" ? "Could not create your account" : "Could not sign you in",
+        describeError(error),
+      );
+    }
   }
 
   function browse() {
@@ -178,15 +229,28 @@ export default function AuthPage() {
 
       <View className="gap-4">
         {mode === "signup" ? (
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            placeholder="Your name"
-            placeholderTextColor={muted}
-            accessibilityLabel="Your name"
-            autoCapitalize="words"
-            className="h-12 rounded-xl border border-black/10 bg-white px-4 text-sm text-[#111111] dark:border-white/10 dark:bg-[#151b2e] dark:text-[#f5f2ec]"
-          />
+          <View className="flex-row gap-3">
+            <TextInput
+              value={firstName}
+              onChangeText={setFirstName}
+              placeholder="First name"
+              placeholderTextColor={muted}
+              accessibilityLabel="First name"
+              autoCapitalize="words"
+              autoComplete="given-name"
+              className="h-12 flex-1 rounded-xl border border-black/10 bg-white px-4 text-sm text-[#111111] dark:border-white/10 dark:bg-[#151b2e] dark:text-[#f5f2ec]"
+            />
+            <TextInput
+              value={lastName}
+              onChangeText={setLastName}
+              placeholder="Last name"
+              placeholderTextColor={muted}
+              accessibilityLabel="Last name"
+              autoCapitalize="words"
+              autoComplete="family-name"
+              className="h-12 flex-1 rounded-xl border border-black/10 bg-white px-4 text-sm text-[#111111] dark:border-white/10 dark:bg-[#151b2e] dark:text-[#f5f2ec]"
+            />
+          </View>
         ) : null}
         <View className="h-12 flex-row items-center gap-3 rounded-xl border border-black/10 bg-white px-4 dark:border-white/10 dark:bg-[#151b2e]">
           <Mail size={18} color={muted} />
@@ -214,13 +278,23 @@ export default function AuthPage() {
         />
         <Pressable
           onPress={submit}
+          disabled={pending}
           accessibilityRole="button"
-          className="h-12 flex-row items-center justify-center gap-2 rounded-full bg-[#111111] active:bg-[#343434] dark:bg-[#f5f2ec] dark:active:opacity-90"
+          accessibilityState={{ disabled: pending, busy: pending }}
+          className={`h-12 flex-row items-center justify-center gap-2 rounded-full bg-[#111111] active:bg-[#343434] dark:bg-[#f5f2ec] dark:active:opacity-90 ${
+            pending ? "opacity-60" : ""
+          }`}
         >
-          <Text className="text-sm font-semibold text-white dark:text-[#111111]">
-            {mode === "signin" ? "Sign in" : "Create account"}
-          </Text>
-          <ArrowRight size={16} color={isDark ? "#111111" : "#ffffff"} />
+          {pending ? (
+            <ActivityIndicator size="small" color={isDark ? "#111111" : "#ffffff"} />
+          ) : (
+            <>
+              <Text className="text-sm font-semibold text-white dark:text-[#111111]">
+                {mode === "signin" ? "Sign in" : "Create account"}
+              </Text>
+              <ArrowRight size={16} color={isDark ? "#111111" : "#ffffff"} />
+            </>
+          )}
         </Pressable>
       </View>
 
