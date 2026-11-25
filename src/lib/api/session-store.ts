@@ -7,6 +7,8 @@ const KEYCHAIN_KEY = "going.session";
 
 export type StoredSession = {
   token: string;
+  /** Absent in sessions saved before refresh tokens were wired in. */
+  refreshToken?: string;
   user: PublicUser;
 };
 
@@ -38,7 +40,12 @@ function parse(raw: string | null): StoredSession | null {
       return null;
     }
 
-    return { token: value.token, user: value.user };
+    return {
+      token: value.token,
+      refreshToken:
+        typeof value.refreshToken === "string" ? value.refreshToken : undefined,
+      user: value.user,
+    };
   } catch {
     return null;
   }

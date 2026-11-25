@@ -1,54 +1,106 @@
 import { FlashList } from "@shopify/flash-list";
+import { router, useLocalSearchParams } from "expo-router";
 import { Search, SearchX, X } from "lucide-react-native";
 import { useColorScheme } from "nativewind";
 import { useCallback, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DiscoveryPanel } from "@/components/search/discovery-panel";
 import { ResultRow } from "@/components/search/result-row";
-import { AvailableEvents, eventCategories } from "@/constants/data";
 import { BottomTabInset, DisplayFont } from "@/constants/theme";
-import type { EventItem } from "@/constants/types";
-import { RelativePathString, useRouter } from "expo-router";
+import { useEventCategories } from "@/hooks/api/use-categories";
+import { useEvents } from "@/hooks/api/use-events";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { ApiError, type Event, type EventCategory, type ListEventsParams } from "@/lib/api";
+import {
+  eventAccent,
+  eventCategoryLabel,
+  eventLocationLabel,
+  formatEventDate,
+  formatEventTime,
+} from "@/lib/events/presentation";
 
-const browseCategories = eventCategories.filter((category) => category !== "For you");
-
-function eventSlug(title: string) {
-  return title.toLowerCase().replaceAll(" ", "-").replaceAll(":", "");
-}
+const SEARCH_DEBOUNCE_MS = 350;
+const PAGE_LIMIT = 30;
 
 export default function SearchScreen() {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === "dark";
   const mutedColor = isDark ? "#a9a9a3" : "#777773";
 
-  const [query, setQuery] = useState("");
-  const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const { q } = useLocalSearchParams<{ q?: string }>();
+  // Keep local edits alongside the route value they came from, so a new `q`
+  // parameter replaces the field without an effect-driven extra render.
+  const [queryState, setQueryState] = useState({
+    source: q,
+    value: typeof q === "string" ? q : "",
+  });
+  const query =
+    queryState.source === q
+      ? queryState.value
+      : typeof q === "string"
+        ? q
+        : "";
+  const setQuery = useCallback(
+    (value: string) => setQueryState({ source: q, value }),
+    [q],
+  );
+  const [activeCategory, setActiveCategory] = useState<EventCategory | null>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
 
-  // Derived, never stored: the list is a pure function of query + category.
-  const trimmedQuery = query.trim();
-  const isSearching = trimmedQuery.length > 0 || activeCategory !== null;
+  const searchTerm = useDebouncedValue(query, SEARCH_DEBOUNCE_MS).trim();
+  const isSearching = searchTerm.length > 0 || activeCategory !== null;
+
+  const params = useMemo<ListEventsParams>(() => {
+    // The API ignores `q` when `category` is present, so only one goes to
+    // the server; the other narrows the returned page on the device.
+    if (activeCategory) {
+      return { category: activeCategory, limit: PAGE_LIMIT };
+    }
+
+    if (searchTerm) {
+      return { q: searchTerm, limit: PAGE_LIMIT };
+    }
+
+    return { limit: PAGE_LIMIT };
+  }, [activeCategory, searchTerm]);
+
+  const events = useEvents(params, isSearching);
+  const categories = useEventCategories();
+  const trending = useEvents({ limit: 3 }, !isSearching);
 
   const results = useMemo(() => {
-    if (!isSearching) return [];
+    const page = (events.data?.data ?? []).filter(
+  (event) => event.status === "PUBLISHED",
+);
 
-    const needle = trimmedQuery.toLowerCase();
-    return AvailableEvents.filter((event) => {
-      const category = event.type[0] ?? "";
-      const matchesCategory = activeCategory === null || category === activeCategory;
-      const matchesQuery =
-        needle.length === 0 ||
-        `${event.title} ${event.location} ${category} ${event.date}`
-          .toLowerCase()
-          .includes(needle);
-      return matchesCategory && matchesQuery;
-    });
-  }, [isSearching, trimmedQuery, activeCategory]);
+    if (!activeCategory || !searchTerm) {
+      return page;
+    }
+
+    const needle = searchTerm.toLowerCase();
+
+    return page.filter((event) => event.title.toLowerCase().includes(needle));
+  }, [events.data, activeCategory, searchTerm]);
+
+  const categoryOptions = useMemo(
+    () =>
+      (categories.data ?? []).map((category) => ({
+        value: category,
+        label: eventCategoryLabel(category),
+      })),
+    [categories.data],
+  );
 
   const rememberSearch = useCallback((term: string) => {
     const value = term.trim();
@@ -58,21 +110,15 @@ export default function SearchScreen() {
     );
   }, []);
 
-  const handleOpenEvent = useCallback(
-    (title: string) => {
-      router.push({
-        pathname: "/events/[slug]" as RelativePathString,
-        params: { slug: eventSlug(title) },
-      });
-    },
-    [router],
-  );
+  const handleOpenEvent = useCallback((slug: string) => {
+    router.push({ pathname: "/events/[slug]", params: { slug } });
+  }, []);
 
-  const handleToggleFavorite = useCallback((title: string) => {
+  const handleToggleFavorite = useCallback((id: string) => {
     setFavorites((previous) =>
-      previous.includes(title)
-        ? previous.filter((item) => item !== title)
-        : [...previous, title],
+      previous.includes(id)
+        ? previous.filter((item) => item !== id)
+        : [...previous, id],
     );
   }, []);
 
@@ -81,12 +127,20 @@ export default function SearchScreen() {
       setQuery(term);
       rememberSearch(term);
     },
-    [rememberSearch],
+    [rememberSearch, setQuery],
   );
 
-  const handlePickCategory = useCallback((category: string) => {
-    setActiveCategory((previous) => (previous === category ? null : category));
-  }, []);
+  const handlePickCategory = useCallback((label: string) => {
+    setActiveCategory((previous) => {
+      if (previous && eventCategoryLabel(previous) === label) {
+        return null;
+      }
+
+      return (
+        categoryOptions.find((option) => option.label === label)?.value ?? null
+      );
+    });
+  }, [categoryOptions]);
 
   const handleClearRecent = useCallback(() => {
     setRecentSearches([]);
@@ -95,19 +149,19 @@ export default function SearchScreen() {
   const handleClearAll = useCallback(() => {
     setQuery("");
     setActiveCategory(null);
-  }, []);
+  }, [setQuery]);
 
   const renderItem = useCallback(
-    ({ item }: { item: EventItem }) => (
+    ({ item }: { item: Event }) => (
       <ResultRow
+        slug={item.slug}
         title={item.title}
-        category={item.type[0] ?? "Event"}
-        date={item.date}
-        time={item.time}
-        location={item.location}
-        price={item.price}
-        color={item.color}
-        favorite={favorites.includes(item.title)}
+        category={eventCategoryLabel(item.categories[0])}
+        date={formatEventDate(item.startDate)}
+        time={formatEventTime(item.startDate)}
+        location={eventLocationLabel(item)}
+        color={eventAccent(item)}
+        favorite={favorites.includes(item.id)}
         onPress={handleOpenEvent}
         onToggleFavorite={handleToggleFavorite}
       />
@@ -117,11 +171,23 @@ export default function SearchScreen() {
 
   const listHeader = isSearching ? (
     <View className="flex-row items-center justify-between pb-4">
-      <Text className="text-sm text-[#777773] dark:text-[#a9a9a3]">
-        {results.length} {results.length === 1 ? "event" : "events"}
-        {trimmedQuery.length > 0 ? ` for “${trimmedQuery}”` : ""}
-      </Text>
-      <Pressable onPress={handleClearAll} accessibilityRole="button" className="active:opacity-60">
+      {events.isPending ? (
+        <View className="flex-row items-center gap-2">
+          <ActivityIndicator size="small" color="#ff775d" />
+          <Text className="text-sm text-[#777773] dark:text-[#a9a9a3]">
+            Searching…
+          </Text>
+        </View>
+      ) : (
+        <Text className="text-sm text-[#777773] dark:text-[#a9a9a3]">
+          {results.length} {results.length === 1 ? "event" : "events"}
+          {searchTerm.length > 0 ? ` for “${searchTerm}”` : ""}
+        </Text>
+      )}
+      <Pressable
+        onPress={handleClearAll}
+        accessibilityRole="button"
+        className="active:opacity-60">
         <Text className="text-sm font-semibold text-[#ff775d]">Clear</Text>
       </Pressable>
     </View>
@@ -130,9 +196,10 @@ export default function SearchScreen() {
       recentSearches={recentSearches}
       onPickSearch={handlePickSearch}
       onClearRecent={handleClearRecent}
-      categories={browseCategories}
-      activeCategory={activeCategory}
+      categories={categoryOptions.map((option) => option.label)}
+      activeCategory={activeCategory ? eventCategoryLabel(activeCategory) : null}
       onPickCategory={handlePickCategory}
+      trending={(trending.data?.data ?? []).map((event) => event.title)}
     />
   );
 
@@ -142,16 +209,20 @@ export default function SearchScreen() {
       <Text
         style={{ fontFamily: DisplayFont }}
         className="text-xl font-bold tracking-[-0.8px] text-[#111111] dark:text-[#f5f2ec]">
-        No events found
+        {events.isError ? "Search unavailable" : "No events found"}
       </Text>
       <Text className="text-center text-sm leading-5 text-[#777773] dark:text-[#a9a9a3]">
-        Try a different artist, venue, or category.
+        {events.error instanceof ApiError
+          ? events.error.message
+          : "Try a different artist, venue, or category."}
       </Text>
       <Pressable
         onPress={handleClearAll}
         accessibilityRole="button"
         className="mt-2 rounded-full bg-[#111111] px-5 py-2.5 active:opacity-80 dark:bg-[#f5f2ec]">
-        <Text className="text-sm font-semibold text-white dark:text-[#111111]">Clear search</Text>
+        <Text className="text-sm font-semibold text-white dark:text-[#111111]">
+          Clear search
+        </Text>
       </Pressable>
     </View>
   ) : null;
@@ -197,7 +268,7 @@ export default function SearchScreen() {
       <FlashList
         data={results}
         renderItem={renderItem}
-        keyExtractor={(item) => item.title}
+        keyExtractor={(item) => item.id}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={listEmpty}
         ItemSeparatorComponent={Separator}

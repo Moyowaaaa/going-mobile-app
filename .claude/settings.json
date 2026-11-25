@@ -1,4 +1,13 @@
 {
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:docs.expo.dev)",
+      "Bash(npx tsc *)",
+      "Bash(npx expo *)",
+      "Bash(curl -sS -m 5 -o /dev/null -w \"%{http_code}\" http://localhost:4000/events)",
+      "PowerShell($c = Invoke-RestMethod -Uri \"http://localhost:4000/event-category/categories\" -TimeoutSec 10; $e = Invoke-RestMethod -Uri \"http://localhost:4000/events?limit=1\" -TimeoutSec 10; \\($c | ConvertTo-Json -Depth 6\\); \\($e | ConvertTo-Json -Depth 6\\))"
+    ]
+  },
   "enabledPlugins": {
     "expo@claude-plugins-official": true
   }

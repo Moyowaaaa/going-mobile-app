@@ -31,7 +31,7 @@ export type OrderStatus = "PENDING" | "PAID" | "EXPIRED" | "CANCELLED" | "REFUND
 
 export type PaymentStatus = "PENDING" | "SUCCESSFUL" | "FAILED" | "CANCELLED" | "REFUNDED";
 
-export type PaymentProvider = "FLUTTERWAVE";
+export type PaymentProvider = "FLUTTERWAVE" | "PAYSTACK";
 
 /** ISO-8601 timestamp, e.g. `2026-11-16T09:30:00.000Z`. */
 export type IsoDate = string;
@@ -86,8 +86,13 @@ export type LoginResponse = {
   tokenType: string;
   /** Access token lifetime in seconds: 900. */
   expiresIn: number;
+  /** Opaque 30-day token, rotated on every refresh. */
+  refreshToken: string;
   user: PublicUser;
 };
+
+/** `POST /auth/refresh` response: a rotated pair with no message field. */
+export type TokenPair = Omit<LoginResponse, "message">;
 
 /** `GET /auth/me` returns only what is inside the token. */
 export type Profile = {
@@ -111,6 +116,14 @@ export type RegisterInput = {
 // Events
 // ---------------------------------------------------------------------------
 
+export type EventImage = {
+  id: string;
+  eventId: string;
+  url: string;
+  position: number;
+  createdAt: IsoDate;
+};
+
 export type Event = {
   id: string;
   slug: string;
@@ -119,6 +132,8 @@ export type Event = {
   accentColor: string | null;
   /** The API serialises this field capitalised. */
   CoverImage: string | null;
+  /** Gallery images in display order; the cover is a separate field. */
+  images: EventImage[];
   startDate: IsoDate;
   endDate: IsoDate;
   status: EventStatus;
@@ -140,6 +155,19 @@ export type ListEventsParams = PaginationParams & {
 /** The API rejects more than this many categories on one event. */
 export const MAX_EVENT_CATEGORIES = 5;
 
+/** Venue to create alongside an event; send this or `venueId`, never both. */
+export type VenueInput = {
+  /** 3 to 100 characters. */
+  name: string;
+  address: string;
+  city: string;
+  state?: string;
+  country: string;
+  capacity?: number;
+  latitude?: number;
+  longitude?: number;
+};
+
 export type CreateEventInput = {
   /** 3 to 100 characters. A slug is generated from it and the start date. */
   title: string;
@@ -154,14 +182,15 @@ export type CreateEventInput = {
   /** Absolute URL. */
   coverImage?: string;
   venueId?: string;
+  /** Nested venue; the server creates and links it with the event. */
+  venueInput?: { venue: VenueInput };
   /** IANA name. Validated, then discarded — it is not stored. */
   timezone?: string;
 };
 
 /**
- * `PUT /events/:id` accepts a partial body, but the service writes every field
- * it is given and **clears the ones it is not**. Send the whole event, not a
- * diff, or the omitted fields are wiped.
+ * `PUT /events/:id` accepts a partial body: omitted fields keep their value in
+ * Prisma. Categories are never touched by this route.
  */
 export type UpdateEventInput = Partial<CreateEventInput>;
 
@@ -248,6 +277,16 @@ export type CreateOrderInput = {
   items: { ticketTypeId: string; quantity: number }[];
 };
 
+/** `POST /orders/:id/pay`: hosted checkout details from the provider. */
+export type PaymentInit = {
+  paymentId: string;
+  reference: string;
+  checkoutUrl: string;
+  amount: MinorUnits;
+  currency: string;
+  orderExpiresAt: IsoDate;
+};
+
 // ---------------------------------------------------------------------------
 // Issued tickets
 // ---------------------------------------------------------------------------
@@ -262,4 +301,36 @@ export type IssuedTicket = {
   attendeeEmail: string | null;
   usedAt: IsoDate | null;
   createdAt: IsoDate;
+};
+
+/** `GET /my-tickets`: the ticket plus its order, type and event summary. */
+export type MyTicket = IssuedTicket & {
+  orderItem: {
+    id: string;
+    orderId: string;
+    ticketTypeId: string;
+    quantity: number;
+    unitPrice: MinorUnits;
+    subtotal: MinorUnits;
+    createdAt: IsoDate;
+    ticketType: {
+      id: string;
+      name: string;
+      event: {
+        id: string;
+        title: string;
+        slug: string;
+        startDate: IsoDate;
+        endDate: IsoDate;
+        status: EventStatus;
+        venue: { name: string; address: string } | null;
+      };
+    };
+    order: {
+      id: string;
+      reference: string;
+      status: OrderStatus;
+      currency: string;
+    };
+  };
 };

@@ -19,7 +19,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { MenuSection, type MenuItem } from "@/components/profile/menu-section";
 import { useSession } from "@/context/session";
 import { BottomTabInset, DisplayFont } from "@/constants/theme";
+import { useMyEvents } from "@/hooks/api/use-events";
+import { useOrders } from "@/hooks/api/use-orders";
+import { useMyTickets } from "@/hooks/api/use-tickets";
 import { confirmAction, showAlert } from "@/lib/alert";
+import { formatEventDateTime } from "@/lib/events/presentation";
 
 const profile = {
   name: "Maya Johnson",
@@ -29,17 +33,6 @@ const profile = {
   plan: "Going+ member",
 };
 
-const stats = [
-  { key: "events", value: "12", label: "Events" },
-  { key: "saved", value: "4", label: "Saved" },
-  { key: "upcoming", value: "2", label: "Upcoming" },
-];
-
-const nextUp = {
-  title: "The Midnight Market",
-  meta: "Sat, Jun 14 · 7:00 PM · The Foundry, Brooklyn",
-};
-
 // Static sections live at module scope so their references never change.
 const accountItems: MenuItem[] = [
   {
@@ -47,7 +40,6 @@ const accountItems: MenuItem[] = [
     key: "tickets",
     icon: Ticket,
     label: "My tickets",
-    detail: "2 upcoming",
     onPress: () => router.push("/tickets"),
   },
   {
@@ -87,10 +79,52 @@ const supportItems: MenuItem[] = [
 ];
 
 export default function ProfileScreen() {
-  const { signOut, user } = useSession();
+  const { access, signOut, user } = useSession();
   const { colorScheme, setColorScheme } = useColorScheme();
+  const signedIn = access === "signed-in";
+  const myEvents = useMyEvents({ limit: 50 }, signedIn);
+  const orders = useOrders({ limit: 1 }, signedIn);
+  const tickets = useMyTickets(signedIn);
 
-  // A guest keeps the stand-in identity; a signed-in user shows their own.
+  const upcoming = (tickets.data ?? [])
+    .filter((ticket) => ticket.status === "VALID")
+    .sort((a, b) =>
+      a.orderItem.ticketType.event.startDate.localeCompare(
+        b.orderItem.ticketType.event.startDate,
+      ),
+    );
+  const nextTicket = upcoming[0];
+
+  const stats = signedIn
+    ? [
+        {
+          key: "events",
+          value: String(myEvents.data?.meta.total ?? 0),
+          label: "Events",
+        },
+        { key: "saved", value: "—", label: "Saved" },
+        { key: "orders", value: String(orders.data?.meta.total ?? 0), label: "Orders" },
+      ]
+    : [
+        { key: "events", value: "—", label: "Events" },
+        { key: "saved", value: "—", label: "Saved" },
+        { key: "orders", value: "—", label: "Orders" },
+      ];
+
+  const nextUp = nextTicket
+    ? {
+        title: nextTicket.orderItem.ticketType.event.title,
+        meta: `${formatEventDateTime(
+          nextTicket.orderItem.ticketType.event.startDate,
+        )} · ${nextTicket.ticketNumber}`,
+      }
+    : null;
+
+  const drafts = signedIn
+  ? (myEvents.data?.data ?? []).filter((event) => event.status === "DRAFT")
+  : [];
+
+ // A guest keeps the stand-in identity; a signed-in user shows their own.
   const accountName = user
     ? `${user.firstName} ${user.lastName}`.trim()
     : profile.name;
@@ -181,9 +215,13 @@ export default function ProfileScreen() {
             </View>
 
             <View className="mt-5 flex-row flex-wrap items-center gap-2">
-              <View className="rounded-full bg-white/15 px-3 py-1.5">
-                <Text className="text-xs text-white">Member since {profile.memberSince}</Text>
-              </View>
+              {user ? null : (
+                <View className="rounded-full bg-white/15 px-3 py-1.5">
+                  <Text className="text-xs text-white">
+                    Member since {profile.memberSince}
+                  </Text>
+                </View>
+              )}
               <View className="rounded-full bg-[#ff775d] px-3 py-1.5">
                 <Text className="text-xs font-semibold text-white">{profile.plan}</Text>
               </View>
@@ -225,20 +263,72 @@ export default function ProfileScreen() {
             <Text
               style={{ fontFamily: DisplayFont }}
               className="mt-2 text-2xl font-bold tracking-[-1px] text-[#111111]">
-              {nextUp.title}
+              {nextUp?.title ?? "Your next adventure awaits"}
             </Text>
-            <Text className="mt-1 text-sm text-[#111111]/65">{nextUp.meta}</Text>
+            <Text className="mt-1 text-sm text-[#111111]/65">
+              {nextUp?.meta ?? "Book an event and it will show up here."}
+            </Text>
 
             <Pressable
               onPress={() => router.push("/tickets")}
               accessibilityRole="button"
               className="mt-4 flex-row items-center gap-2 self-start rounded-full bg-[#111111] px-4 py-2.5 active:opacity-80">
               <QrCode size={15} color="#ffffff" />
-              <Text className="text-sm font-semibold text-white">View ticket</Text>
+              <Text className="text-sm font-semibold text-white">View tickets</Text>
             </Pressable>
           </View>
 
-          <MenuSection title="Account" items={accountItems} />
+          {signedIn ? (
+  <View className="gap-3">
+    <View className="flex-row items-center justify-between">
+      <Text className="text-xs font-bold uppercase tracking-[2px] text-[#999991]">
+        Your drafts
+      </Text>
+      <View className="rounded-full bg-[#ff775d]/15 px-2.5 py-1">
+        <Text className="text-xs font-bold text-[#ff775d]">{drafts.length}</Text>
+      </View>
+    </View>
+
+    {drafts.length > 0 ? (
+      <View className="gap-2">
+        {drafts.map((event) => (
+          <Pressable
+            key={event.id}
+            onPress={() => router.push(`/events/${event.slug}/manage`)}
+            accessibilityRole="button"
+            className="flex-row items-center gap-3 rounded-2xl border border-black/10 bg-white p-4 active:opacity-70 dark:border-white/10 dark:bg-[#151b2e]">
+            <View className="h-10 w-10 items-center justify-center rounded-xl bg-[#ff775d]/15">
+              <Ticket size={18} color="#ff775d" />
+            </View>
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text numberOfLines={1} className="text-sm font-semibold text-[#111111] dark:text-[#f5f2ec]">
+                {event.title}
+              </Text>
+              <Text className="text-xs text-[#777773] dark:text-[#a9a9a3]">
+                {formatEventDateTime(event.startDate)} · Draft
+              </Text>
+            </View>
+            <Text className="text-xs font-semibold text-[#ff775d]">Resume →</Text>
+          </Pressable>
+        ))}
+      </View>
+    ) : (
+      <View className="gap-3 rounded-2xl border border-dashed border-black/15 p-4 dark:border-white/15">
+        <Text className="text-xs leading-5 text-[#777773] dark:text-[#a9a9a3]">
+          No drafts yet. Start an event and it will wait here until you publish it.
+        </Text>
+        <Pressable
+          onPress={() => router.push("/events/create")}
+          accessibilityRole="button"
+          className="flex-row items-center gap-1.5 self-start active:opacity-60">
+          <Plus size={14} color="#ff775d" />
+          <Text className="text-xs font-semibold text-[#ff775d]">Start an event</Text>
+        </Pressable>
+      </View>
+    )}
+  </View>
+) : null}
+<MenuSection title="Account" items={accountItems} />
           <MenuSection title="Organize" items={organizeItems} />
           <MenuSection title="Preferences" items={preferenceItems} />
           <MenuSection title="Support" items={supportItems} />

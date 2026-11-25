@@ -24,6 +24,8 @@ export type RequestOptions = {
   auth?: "required" | "optional" | "none";
   /** Milliseconds before the request is abandoned. Defaults to 15s. */
   timeoutMs?: number;
+  /** A rejected logout must not recursively trigger another sign-out. */
+  suppressUnauthorized?: boolean;
 };
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -109,6 +111,10 @@ function notifyUnauthorized() {
   }
 }
 
+function isFormData(body: unknown): body is FormData {
+  return typeof FormData !== "undefined" && body instanceof FormData;
+}
+
 function buildUrl(path: string, query?: QueryParams) {
   const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 
@@ -186,11 +192,14 @@ export async function request<T>(
     signal,
     auth = "optional",
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    suppressUnauthorized = false,
   } = options;
 
   const headers: Record<string, string> = { Accept: "application/json" };
 
-  if (body !== undefined) {
+  // FormData carries its own boundary; setting Content-Type by hand breaks
+  // multipart uploads on both native and web.
+  if (body !== undefined && !isFormData(body)) {
     headers["Content-Type"] = "application/json";
   }
 
@@ -228,7 +237,7 @@ export async function request<T>(
     response = await fetch(buildUrl(path, query), {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : isFormData(body) ? body : JSON.stringify(body),
       signal: controller.signal,
     });
   } catch (error) {
@@ -259,7 +268,7 @@ export async function request<T>(
   if (!response.ok) {
     // Only a rejected *session* ends the session. A 401 on a request that sent
     // no token is an ordinary failure — a wrong password, most often.
-    if (response.status === 401 && token) {
+    if (response.status === 401 && token && !suppressUnauthorized) {
       await clearStoredSession();
       notifyUnauthorized();
     }

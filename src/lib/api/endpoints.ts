@@ -9,13 +9,16 @@ import type {
   ListOrdersParams,
   LoginInput,
   LoginResponse,
+  MyTicket,
   Order,
   Paginated,
   PaginationParams,
+  PaymentInit,
   Profile,
   RegisterInput,
   RegisteredUser,
   TicketType,
+  TokenPair,
   UpdateEventInput,
   UpdateTicketTypeInput,
 } from "./types";
@@ -34,6 +37,32 @@ export const authApi = {
 
   me: (signal?: AbortSignal) =>
     request<Profile>("/auth/me", { auth: "required", signal }),
+
+  /** Rotate the stored refresh token before the access token expires. */
+  refresh: (refreshToken: string) =>
+    request<TokenPair>("/auth/refresh", {
+      method: "POST",
+      body: { refreshToken },
+      auth: "none",
+    }),
+
+  /** Best-effort revocation; the local session is cleared either way. */
+  logout: (refreshToken?: string) =>
+    request<{ message: string }>("/auth/logout", {
+      method: "POST",
+      body: refreshToken ? { refreshToken } : undefined,
+      auth: "required",
+      suppressUnauthorized: true,
+      timeoutMs: 5_000,
+    }),
+};
+
+/** One image picked with expo-image-picker (web exposes a real `file`). */
+export type UploadImage = {
+  uri: string;
+  name?: string | null;
+  mimeType?: string | null;
+  file?: File;
 };
 
 export const eventsApi = {
@@ -48,6 +77,28 @@ export const eventsApi = {
 
   create: (input: CreateEventInput) =>
     request<Event>("/events", { method: "POST", body: input, auth: "required" }),
+
+  uploadCover: (id: string, image: UploadImage) => {
+    const form = new FormData();
+
+    if (image.file) {
+      form.append("cover", image.file, image.file.name);
+    } else {
+      // React Native's FormData accepts a file descriptor object here.
+      form.append("cover", {
+        uri: image.uri,
+        name: image.name ?? "cover.jpg",
+        type: image.mimeType ?? "image/jpeg",
+      } as unknown as Blob);
+    }
+
+    return request<Event>(`/events/${encodeURIComponent(id)}/cover`, {
+      method: "POST",
+      body: form,
+      auth: "required",
+      timeoutMs: 30_000,
+    });
+  },
 
   update: (id: string, input: UpdateEventInput) =>
     request<Event>(`/events/${encodeURIComponent(id)}`, {
@@ -70,6 +121,10 @@ export const eventsApi = {
 };
 
 export const ticketsApi = {
+  /** Issued tickets (with event and order details) for the signed-in buyer. */
+  mine: (signal?: AbortSignal) =>
+    request<MyTicket[]>("/my-tickets", { auth: "required", signal }),
+
   listForEvent: (eventId: string, params: PaginationParams = {}, signal?: AbortSignal) =>
     request<Paginated<TicketType>>(`/events/${encodeURIComponent(eventId)}/tickets`, {
       query: params,
@@ -120,6 +175,21 @@ export const ordersApi = {
 
   create: (input: CreateOrderInput) =>
     request<Order>("/orders", { method: "POST", body: input, auth: "required" }),
+
+  cancel: (id: string) =>
+    request<{ message: string }>(`/orders/${encodeURIComponent(id)}/cancel`, {
+      method: "POST",
+      auth: "required",
+    }),
+};
+
+export const paymentsApi = {
+  /** Returns the provider-hosted checkout URL for a PENDING order. */
+  initialize: (orderId: string) =>
+    request<PaymentInit>(`/orders/${encodeURIComponent(orderId)}/pay`, {
+      method: "POST",
+      auth: "required",
+    }),
 };
 
 export const categoriesApi = {

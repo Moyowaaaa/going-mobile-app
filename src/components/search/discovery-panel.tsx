@@ -2,18 +2,18 @@ import { Clock, TrendingUp } from "lucide-react-native";
 import { useColorScheme } from "nativewind";
 import { Pressable, Text, View } from "react-native";
 
-import { popularEvents } from "@/constants/data";
 import { DisplayFont } from "@/constants/theme";
-
-const trendingSearches = popularEvents.map((event) => event.title);
 
 type DiscoveryPanelProps = {
   recentSearches: string[];
   onPickSearch: (term: string) => void;
   onClearRecent: () => void;
+  /** Labels from the API category enum, already humanised. */
   categories: string[];
   activeCategory: string | null;
   onPickCategory: (category: string) => void;
+  /** Titles from the live event feed. */
+  trending: string[];
 };
 
 export function DiscoveryPanel({
@@ -23,6 +23,7 @@ export function DiscoveryPanel({
   categories,
   activeCategory,
   onPickCategory,
+  trending,
 }: DiscoveryPanelProps) {
   const { colorScheme } = useColorScheme();
   const mutedColor = colorScheme === "dark" ? "#a9a9a3" : "#777773";
@@ -64,12 +65,12 @@ export function DiscoveryPanel({
         <View className="flex-row items-center gap-2">
           <TrendingUp size={14} color="#ff775d" />
           <Text className="text-[11px] font-extrabold uppercase tracking-[2px] text-[#ff775d]">
-            Trending in New York
+            Trending now
           </Text>
         </View>
 
         <View className="flex-row flex-wrap gap-2">
-          {trendingSearches.map((term) => (
+          {trending.map((term) => (
             <Pressable
               key={term}
               onPress={() => onPickSearch(term)}

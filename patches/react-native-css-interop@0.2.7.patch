@@ -1,0 +1,69 @@
+diff --git a/dist/runtime/native/appearance-observables.js b/dist/runtime/native/appearance-observables.js
+--- a/dist/runtime/native/appearance-observables.js
++++ b/dist/runtime/native/appearance-observables.js
+@@ -9,19 +9,34 @@
+ const colorSchemeObservable = (0, observable_1.observable)(undefined);
+ exports.colorScheme = {
+     set(value) {
+-        if (value === "system") {
+-            if ((react_native_1.Platform.constants?.reactNativeVersion?.minor ?? 0) >= 82) {
+-                appearance.setColorScheme("unspecified");
++        // Update the stylesheet in this turn. Appearance.setColorScheme flips
++        // the system status bar immediately, before React paints.
++        if (value === "light" || value === "dark") {
++            colorSchemeObservable.set(value);
++        }
++        else {
++            colorSchemeObservable.set(undefined);
++        }
++        const applyNative = () => {
++            if (value === "system") {
++                if ((react_native_1.Platform.constants?.reactNativeVersion?.minor ?? 0) >= 82) {
++                    appearance.setColorScheme("unspecified");
++                }
++                else {
++                    appearance.setColorScheme(null);
++                }
+             }
+             else {
+-                appearance.setColorScheme(null);
++                appearance.setColorScheme(value);
+             }
++        };
++        if (typeof requestAnimationFrame === "function") {
++            requestAnimationFrame(() => {
++                requestAnimationFrame(applyNative);
++            });
+         }
+         else {
+-            appearance.setColorScheme(value);
+-        }
+-        if (process.env.NODE_ENV === "test") {
+-            colorSchemeObservable.set(value === "system" ? "light" : value);
++            applyNative();
+         }
+     },
+     get(effect) {
+@@ -82,12 +97,20 @@
+     appStateListener?.remove();
+     appearanceListener = appearance.addChangeListener((state) => {
+         if (react_native_1.AppState.currentState === "active") {
+-            exports.systemColorScheme.set(resolveColorScheme(state.colorScheme));
++            const next = resolveColorScheme(state.colorScheme);
++            // Appearance can emit during the first render, before the styled
++            // component has mounted. Defer so the update lands after commit.
++            queueMicrotask(() => {
++                exports.systemColorScheme.set(next);
++            });
+         }
+     });
+     appStateListener = appState.addEventListener("change", (type) => {
+         if (type === "active") {
+-            exports.systemColorScheme.set(resolveColorScheme(appearance.getColorScheme()));
++            const next = resolveColorScheme(appearance.getColorScheme());
++            queueMicrotask(() => {
++                exports.systemColorScheme.set(next);
++            });
+         }
+     });
+ }

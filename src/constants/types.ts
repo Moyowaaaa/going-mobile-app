@@ -1,6 +1,3 @@
-import { ReactNode } from "react";
-import { ImageSourcePropType } from "react-native";
-
 export type font = { type: string; font: string };
 export type PopularEventItem = {
   rank?: number;
@@ -30,5 +27,5 @@ export type notification = {
   title:string,
   body:string,
   time:string,
-  unread:Boolean
+  unread:boolean
 }

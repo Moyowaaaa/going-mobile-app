@@ -3,28 +3,32 @@ import { useColorScheme } from "nativewind";
 import { Pressable, Text, View } from "react-native";
 
 import { EventArt } from "@/components/home/event-art";
-import type { EventItem } from "@/constants/types";
+import type { Event } from "@/lib/api";
+import {
+  eventAccent,
+  eventCategoryLabel,
+  eventLocationLabel,
+  formatEventDateTime,
+} from "@/lib/events/presentation";
 import { RelativePathString, useRouter } from "expo-router";
 
 type EventCardProps = {
-  event: EventItem;
+  event: Event;
   favorite: boolean;
   onToggleFavorite: () => void;
- 
 };
 
 export function EventCard({ event, favorite, onToggleFavorite }: EventCardProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === "dark";
-  const category = event.type[0] ?? "Event";
-  const price = event.price === "$0" ? "Free" : `From ${event.price}`;
-  const router = useRouter()
-
+  const category = eventCategoryLabel(event.categories[0]);
+  const accent = eventAccent(event);
+  const router = useRouter();
 
   return (
     <View>
       <View className="relative">
-        <EventArt color={event.color} label={category} />
+        <EventArt color={accent} label={category} />
 
         <Pressable
           onPress={onToggleFavorite}
@@ -40,10 +44,10 @@ export function EventCard({ event, favorite, onToggleFavorite }: EventCardProps)
           />
         </Pressable>
 
-        {event.featured ? (
-          <View className="absolute bottom-3.5 left-3.5 rounded-full bg-[#ff775d] px-2.5 py-1.5">
+        {event.status === "CANCELLED" ? (
+          <View className="absolute bottom-3.5 left-3.5 rounded-full bg-black/55 px-2.5 py-1.5">
             <Text className="text-[10px] font-extrabold uppercase tracking-[0.8px] text-white">
-              Featured
+              Cancelled
             </Text>
           </View>
         ) : null}
@@ -54,7 +58,6 @@ export function EventCard({ event, favorite, onToggleFavorite }: EventCardProps)
           <Text className="text-[11px] font-extrabold uppercase tracking-[1.3px] text-[#ff775d]">
             {category}
           </Text>
-          <Text className="text-sm font-semibold text-[#111111] dark:text-[#f5f2ec]">{price}</Text>
         </View>
 
         <Text
@@ -67,25 +70,22 @@ export function EventCard({ event, favorite, onToggleFavorite }: EventCardProps)
           <View className="flex-row items-center gap-2">
             <CalendarDays size={15} color="#777773" />
             <Text className="text-sm text-[#777773] dark:text-[#a9a9a3]">
-              {event.date} · {event.time}
+              {formatEventDateTime(event.startDate)}
             </Text>
           </View>
           <View className="flex-row items-center gap-2">
             <MapPin size={15} color="#777773" />
-            <Text className="text-sm text-[#777773] dark:text-[#a9a9a3]">{event.location}</Text>
+            <Text className="text-sm text-[#777773] dark:text-[#a9a9a3]">
+              {eventLocationLabel(event)}
+            </Text>
           </View>
         </View>
 
         <Pressable
-           onPress={() =>
+          onPress={() =>
             router.push({
               pathname: "/events/[slug]" as RelativePathString,
-              params: {
-                slug: event.title
-                  .toLowerCase()
-                  .replaceAll(" ", "-")
-                  .replaceAll(":", ""),
-              },
+              params: { slug: event.slug },
             })
           }
           accessibilityRole="button"

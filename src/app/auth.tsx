@@ -3,7 +3,7 @@ import { DisplayFont } from "@/constants/theme";
 import { useLogin, useRegister } from "@/hooks/api/use-auth";
 import { ApiError } from "@/lib/api";
 import { showAlert } from "@/lib/alert";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, type Href } from "expo-router";
 import { ArrowRight, Mail, Moon, Sun, Ticket } from "lucide-react-native";
 import { useColorScheme } from "nativewind";
 import { useState } from "react";
@@ -36,8 +36,19 @@ function describeError(error: unknown) {
 
 function continuePath(next: string | string[] | undefined) {
   const value = Array.isArray(next) ? next[0] : next;
-  if (value === "/checkout" || value === "/events/create") return value;
-  return "/";
+
+  // Only internal checkout/organizer destinations are honoured; a query
+  // string carries the chosen ticket through sign-in.
+  if (
+    !value ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    (!value.startsWith("/checkout") && !value.startsWith("/events/create"))
+  ) {
+    return "/";
+  }
+
+  return value;
 }
 
 function BrandMark() {
@@ -157,7 +168,7 @@ export default function AuthPage() {
         await login.mutateAsync({ email: address, password });
       }
 
-      router.replace(continuePath(next));
+      router.replace(continuePath(next) as Href);
     } catch (error) {
       showAlert(
         mode === "signup" ? "Could not create your account" : "Could not sign you in",

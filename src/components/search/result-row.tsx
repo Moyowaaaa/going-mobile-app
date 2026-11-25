@@ -5,15 +5,17 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { getEventPalette } from "@/constants/event-colors";
 
 export type ResultRowProps = {
+  slug: string;
   title: string;
   category: string;
   date: string;
   time: string;
   location: string;
-  price: string;
+  /** The list endpoint has no price; omit it when none is available. */
+  price?: string;
   color: string;
   favorite: boolean;
-  onPress: (title: string) => void;
+  onPress: (slug: string) => void;
   onToggleFavorite: (title: string) => void;
 };
 
@@ -22,6 +24,7 @@ export type ResultRowProps = {
  * and skip re-renders while the user keeps typing.
  */
 export const ResultRow = memo(function ResultRow({
+  slug,
   title,
   category,
   date,
@@ -34,7 +37,7 @@ export const ResultRow = memo(function ResultRow({
   onToggleFavorite,
 }: ResultRowProps) {
   const palette = getEventPalette(color);
-  const handleOpen = useCallback(() => onPress(title), [onPress, title]);
+  const handleOpen = useCallback(() => onPress(slug), [onPress, slug]);
   const handleFavorite = useCallback(() => onToggleFavorite(title), [onToggleFavorite, title]);
 
   return (
@@ -63,9 +66,11 @@ export const ResultRow = memo(function ResultRow({
       </View>
 
       <View className="items-end gap-2">
-        <Text className="text-sm font-semibold text-[#111111] dark:text-[#f5f2ec]">
-          {price === "$0" ? "Free" : price}
-        </Text>
+        {price ? (
+          <Text className="text-sm font-semibold text-[#111111] dark:text-[#f5f2ec]">
+            {price === "$0" ? "Free" : price}
+          </Text>
+        ) : null}
         <Pressable
           onPress={handleFavorite}
           accessibilityRole="button"

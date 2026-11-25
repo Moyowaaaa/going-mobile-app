@@ -21,6 +21,8 @@ export const queryKeys = {
 
   tickets: {
     all: ["tickets"] as const,
+    /** Issued tickets belonging to the signed-in buyer. */
+    mine: () => [...queryKeys.tickets.all, "mine"] as const,
     /** Ticket types belonging to one event. */
     forEvent: (eventId: string) =>
       [...queryKeys.tickets.all, "event", eventId] as const,

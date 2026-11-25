@@ -1,12 +1,28 @@
 import { ArrowRight } from "lucide-react-native";
 import { Pressable, Text, View } from "react-native";
 
-import { popularEvents } from "@/constants/data";
 import { DisplayFont } from "@/constants/theme";
+import { useEvents } from "@/hooks/api/use-events";
+import { eventAccent, formatEventDateTime } from "@/lib/events/presentation";
 import { RelativePathString, useRouter } from "expo-router";
 
 export function PopularBillboard() {
   const router = useRouter();
+  const events = useEvents({ limit: 10 });
+  const popular = (events.data?.data ?? [])
+  .filter((event) => event.status === "PUBLISHED").slice(0, 3)
+  .map((event, index) => ({
+    rank: index + 1,
+    title: event.title,
+    meta: formatEventDateTime(event.startDate),
+    color: eventAccent(event),
+    slug: event.slug,
+  }));
+
+  if (!events.isPending && popular.length === 0) {
+    return null;
+  }
+
   return (
     <View className="overflow-hidden rounded-[28px] bg-[#f8c77e] px-6 py-8">
       <View className="mb-4 flex-row items-center gap-2">
@@ -29,19 +45,14 @@ export function PopularBillboard() {
       </Text>
 
       <View className="mt-6 gap-2">
-        {popularEvents.map((event) => (
+        {popular.map((event) => (
           <Pressable
-            key={event.title}
+            key={event.slug}
             accessibilityRole="button"
             onPress={() =>
               router.push({
                 pathname: "/events/[slug]" as RelativePathString,
-                params: {
-                  slug: event.title
-                    .toLowerCase()
-                    .replaceAll(" ", "-")
-                    .replaceAll(":", ""),
-                },
+                params: { slug: event.slug },
               })
             }
             className="flex-row items-center gap-4 rounded-2xl border border-[#8b3f2c]/10 bg-white/55 p-3 active:bg-white"

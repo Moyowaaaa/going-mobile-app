@@ -1,19 +1,21 @@
 {
   "expo": {
-    "name": "going-web",
-    "slug": "going-web",
+    "name": "going-app",
+    "slug": "going-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "goingweb",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.goingapp.app",
       "icon": "./assets/expo.icon",
       "infoPlist": {
         "UIViewControllerBasedStatusBarAppearance": true
       }
     },
     "android": {
+      "package": "com.goingapp.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

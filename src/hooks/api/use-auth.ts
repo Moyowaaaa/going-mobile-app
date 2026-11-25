@@ -14,7 +14,11 @@ export function useLogin() {
   return useMutation({
     mutationFn: (input: LoginInput) => authApi.login(input),
     onSuccess: (result: LoginResponse) =>
-      signIn({ token: result.accessToken, user: result.user }),
+      signIn({
+        token: result.accessToken,
+        refreshToken: result.refreshToken,
+        user: result.user,
+      }),
   });
 }
 
@@ -32,6 +36,10 @@ export function useRegister() {
       return authApi.login({ email: input.email, password: input.password });
     },
     onSuccess: (result: LoginResponse) =>
-      signIn({ token: result.accessToken, user: result.user }),
+      signIn({
+        token: result.accessToken,
+        refreshToken: result.refreshToken,
+        user: result.user,
+      }),
   });
 }

@@ -47,7 +47,6 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { colorScheme } = useColorScheme();
   const { access, isHydrating } = useSession();
   const entered = access !== null;
   const signedIn = access === "signed-in";
@@ -59,18 +58,15 @@ function RootNavigator() {
   }
 
   return (
-    <Stack
-      screenOptions={{
-        statusBarStyle: colorScheme === "dark" ? "light" : "dark",
-      }}
-    >
+    // NOTE: `statusBarStyle` is deliberately not set here. In Expo Go it has no
+    // effect (the app's Info.plist locks status bar control) and logs an error
+    // on every navigation. Re-add `screenOptions={{ statusBarStyle: ... }}`
+    // once the app runs as a dev build, where the setting actually applies.
+    <Stack>
       <Stack.Protected guard={entered} redirectTo="/auth">
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="notifications" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="orders/[id]"
-          options={{ headerShown: false, statusBarStyle: "light" }}
-        />
+        <Stack.Screen name="orders/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="events/[slug]" options={{ headerShown: false }} />
         <Stack.Protected
           guard={signedIn}

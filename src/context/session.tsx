@@ -1,14 +1,7 @@
-import {
-  createContext,
-  use,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type PropsWithChildren,
-} from "react";
+import { useEffect, useMemo, useSyncExternalStore, type PropsWithChildren } from "react";
 
 import {
+  authApi,
   clearStoredSession,
   onUnauthorized,
   readExpiry,
@@ -22,126 +15,233 @@ export type Access = "signed-in" | "guest" | null;
 
 type SignInPayload = {
   token: string;
+  refreshToken: string;
   user: PublicUser;
 };
 
-type SessionValue = {
+type SessionState = {
   access: Access;
   user: PublicUser | null;
+  /** Epoch milliseconds, or `null` when signed out. */
+  expiresAt: number | null;
+  /** Rotated on refresh; never shown to the UI. */
+  refreshToken: string | null;
   /** True until the stored session has been read on boot. */
   isHydrating: boolean;
-  signIn: (payload: SignInPayload) => Promise<void>;
-  signOut: () => Promise<void>;
-  skip: () => void;
 };
 
-const SessionContext = createContext<SessionValue | null>(null);
-
 /**
- * The single owner of auth state. The token lives in secure storage, but this
- * provider is the only thing that writes it, and it is the only source of
- * truth for whether the app is signed in.
+ * The session lives outside React so that anything can end it — the 401
+ * listener, the expiry timer, a sign-out button — without needing to be inside
+ * the provider. React subscribes to it through `useSyncExternalStore`.
  */
-export function SessionProvider({ children }: PropsWithChildren) {
-  const [access, setAccess] = useState<Access>(null);
-  const [user, setUser] = useState<PublicUser | null>(null);
-  const [expiresAt, setExpiresAt] = useState<number | null>(null);
-  const [isHydrating, setIsHydrating] = useState(true);
+let state: SessionState = {
+  access: null,
+  user: null,
+  expiresAt: null,
+  refreshToken: null,
+  isHydrating: true,
+};
 
-  const signOut = useCallback(async () => {
+const listeners = new Set<() => void>();
+
+function update(patch: Partial<SessionState>) {
+  state = { ...state, ...patch };
+
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getSnapshot() {
+  return state;
+}
+
+export async function signIn({ token, refreshToken, user }: SignInPayload) {
+  await writeStoredSession({ token, refreshToken, user });
+  update({
+    access: "signed-in",
+    user,
+    expiresAt: readExpiry(token),
+    refreshToken,
+    isHydrating: false,
+  });
+}
+
+let signOutInFlight: Promise<void> | null = null;
+
+/** Revoke the refresh token when possible, then clear the local session. */
+export function signOut(): Promise<void> {
+  if (signOutInFlight) {
+    return signOutInFlight;
+  }
+
+  const task = (async () => {
+    if (state.refreshToken) {
+      try {
+        await authApi.logout(state.refreshToken);
+      } catch {
+        // An expired token or an offline API cannot block signing out.
+      }
+    }
+
     await clearStoredSession();
     // Cached responses belong to the user who just left.
     queryClient.clear();
-    setUser(null);
-    setExpiresAt(null);
-    setAccess(null);
-  }, []);
+    update({
+      access: null,
+      user: null,
+      expiresAt: null,
+      refreshToken: null,
+      isHydrating: false,
+    });
+  })();
 
-  const signIn = useCallback(async ({ token, user }: SignInPayload) => {
-    await writeStoredSession({ token, user });
-    setUser(user);
-    setExpiresAt(readExpiry(token));
-    setAccess("signed-in");
-  }, []);
+  signOutInFlight = task;
+  void task.finally(() => {
+    signOutInFlight = null;
+  });
 
-  const skip = useCallback(() => {
-    setUser(null);
-    setExpiresAt(null);
-    setAccess("guest");
-  }, []);
+  return task;
+}
 
-  // Restore the session on boot, dropping one that has already expired.
-  useEffect(() => {
-    let cancelled = false;
+export function skip() {
+  update({
+    access: "guest",
+    user: null,
+    expiresAt: null,
+    refreshToken: null,
+    isHydrating: false,
+  });
+}
 
-    async function hydrate() {
-      const stored = await readStoredSession();
-      const expiry = stored ? readExpiry(stored.token) : null;
+async function rotateSession(refreshToken: string, user: PublicUser) {
+  const pair = await authApi.refresh(refreshToken);
 
-      if (cancelled) {
-        return;
-      }
+  await writeStoredSession({
+    token: pair.accessToken,
+    refreshToken: pair.refreshToken,
+    user,
+  });
+  update({
+    access: "signed-in",
+    user,
+    expiresAt: readExpiry(pair.accessToken),
+    refreshToken: pair.refreshToken,
+  });
+}
 
-      if (!stored || expiry === null || expiry <= Date.now()) {
-        if (stored) {
-          await clearStoredSession();
-        }
+/** Exchange a refresh token once, even if two timers fire together. */
+let refreshInFlight: Promise<void> | null = null;
 
-        setIsHydrating(false);
-        return;
-      }
+function refreshSession(refreshToken: string, user: PublicUser) {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
 
-      setUser(stored.user);
-      setExpiresAt(expiry);
-      setAccess("signed-in");
-      setIsHydrating(false);
+  const task = rotateSession(refreshToken, user);
+
+  refreshInFlight = task;
+  void task.finally(() => {
+    refreshInFlight = null;
+  });
+
+  return task;
+}
+
+async function hydrate() {
+  const stored = await readStoredSession();
+
+  if (!stored) {
+    update({ isHydrating: false });
+    return;
+  }
+
+  const expiry = readExpiry(stored.token);
+
+  if (expiry === null || !stored.refreshToken) {
+    await clearStoredSession();
+    update({ isHydrating: false });
+    return;
+  }
+
+  // The access token is only valid for 15 minutes, so an app reopened after
+  // that still has a usable 30-day refresh token. Rotate before showing the
+  // signed-in UI; otherwise every cold start would sign the user out.
+  if (expiry <= Date.now()) {
+    try {
+      await rotateSession(stored.refreshToken, stored.user);
+    } catch {
+      await clearStoredSession();
+      update({ isHydrating: false });
     }
+    return;
+  }
 
-    void hydrate();
+  update({
+    access: "signed-in",
+    user: stored.user,
+    expiresAt: expiry,
+    refreshToken: stored.refreshToken,
+    isHydrating: false,
+  });
+}
 
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // The API issues 15-minute tokens and has no refresh endpoint, so the
-  // session ends when the token does — before a request has to fail.
-  useEffect(() => {
-    if (expiresAt === null) {
-      return;
-    }
-
-    const remaining = expiresAt - Date.now();
-
-    if (remaining <= 0) {
-      void signOut();
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      void signOut();
-    }, remaining);
-
-    return () => clearTimeout(timer);
-  }, [expiresAt, signOut]);
-
-  // A 401 on a request that carried a token means the token is dead.
-  useEffect(() => onUnauthorized(() => void signOut()), [signOut]);
-
-  const value = useMemo<SessionValue>(
-    () => ({ access, user, isHydrating, signIn, signOut, skip }),
-    [access, user, isHydrating, signIn, signOut, skip],
+/**
+ * Runs the session's side effects: restoring it on boot, ending it when the
+ * token expires, and ending it when the API rejects the token.
+ */
+export function SessionProvider({ children }: PropsWithChildren) {
+  const { access, user, expiresAt, refreshToken } = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getSnapshot,
   );
 
-  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+  useEffect(() => {
+    void hydrate();
+  }, []);
+
+  // Access tokens live 15 minutes. Rotate one minute early so requests never
+  // fail just because the session was idle; older sessions without a refresh
+  // token still end on time.
+  useEffect(() => {
+    if (expiresAt === null || access !== "signed-in") {
+      return;
+    }
+
+    const delay = Math.max(expiresAt - 60_000 - Date.now(), 0);
+
+    const timer = setTimeout(() => {
+      if (refreshToken && user) {
+        void refreshSession(refreshToken, user).catch(() => void signOut());
+      } else {
+        void signOut();
+      }
+    }, delay);
+
+    return () => clearTimeout(timer);
+  }, [access, user, expiresAt, refreshToken]);
+
+  // A 401 on a request that carried a token means the token is dead.
+  useEffect(() => onUnauthorized(() => void signOut()), []);
+
+  return <>{children}</>;
 }
 
 export function useSession() {
-  const value = use(SessionContext);
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-  if (!value) {
-    throw new Error("useSession must be used within a SessionProvider");
-  }
-
-  return value;
+  return useMemo(
+    () => ({ ...snapshot, signIn, signOut, skip }),
+    [snapshot],
+  );
 }
