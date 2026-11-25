@@ -2,6 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 
 import { queryKeys, ticketsApi } from "@/lib/api";
 
+/** Issued tickets for the signed-in buyer, newest first. */
+export function useMyTickets(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.tickets.mine(),
+    queryFn: ({ signal }) => ticketsApi.mine(signal),
+    enabled,
+  });
+}
+
 /**
  * Ticket types for one event. Anonymous callers only ever get PUBLISHED ones;
  * the organizer also sees drafts.

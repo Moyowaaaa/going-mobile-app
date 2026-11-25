@@ -3,10 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ordersApi, queryKeys } from "@/lib/api";
 import type { CreateOrderInput, ListOrdersParams } from "@/lib/api";
 
-export function useOrders(params: ListOrdersParams = {}) {
+export function useOrders(params: ListOrdersParams = {}, enabled = true) {
   return useQuery({
     queryKey: queryKeys.orders.list(params),
     queryFn: ({ signal }) => ordersApi.list(params, signal),
+    enabled,
   });
 }
 
@@ -32,6 +33,7 @@ export function useCreateOrder() {
       client.setQueryData(queryKeys.orders.detail(order.id), order);
       client.invalidateQueries({ queryKey: queryKeys.orders.all });
       client.invalidateQueries({ queryKey: queryKeys.tickets.all });
+      client.invalidateQueries({ queryKey: queryKeys.tickets.mine() });
     },
   });
 }
