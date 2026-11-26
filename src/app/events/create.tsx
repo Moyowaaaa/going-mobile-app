@@ -27,6 +27,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import GalleryManager from "@/components/events/gallery-manager";
 import VenuePicker from "@/components/events/venue-picker";
 import { useEventCategories } from "@/hooks/api/use-categories";
 import {
@@ -292,10 +293,10 @@ export default function CreateEventPage() {
    if (coverImage) {
     try {
      updated = await uploadCover.mutateAsync({ id: saved.id, image: coverImage });
-    } catch {
+    } catch (error) {
      showAlert(
       "Cover not uploaded",
-      "The event was saved, but the banner upload failed. You can retry later.",
+      `The event was saved, but the banner upload failed: ${describeError(error)}`,
      );
     }
    }
@@ -1020,7 +1021,12 @@ export default function CreateEventPage() {
       </View>
      ) : (
       <View className={sideBySide ? "flex-row items-start gap-8" : "gap-8"}>
-       <View className={sideBySide ? "flex-1" : ""}>{ticketForm}</View>
+       <View className={sideBySide ? "flex-1 gap-6" : "gap-6"}>
+        {createdEvent ? (
+         <GalleryManager eventId={createdEvent.id} images={createdEvent.images} muted={muted} />
+        ) : null}
+        {ticketForm}
+       </View>
        <View className={sideBySide ? "w-[360px]" : ""}>
         {eventSummary}
         <View className="mt-4">{preview}</View>

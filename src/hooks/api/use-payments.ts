@@ -9,12 +9,20 @@ import type { PaymentInit } from "@/lib/api";
  * happens in a backend webhook, so the UI refetches orders and tickets when
  * the browser closes.
  */
+function paymentReturnUrl() {
+ if (typeof window !== "undefined" && window.location?.origin) {
+  return `${window.location.origin}/payment/return`;
+ }
+
+ return "goingweb://payment/return";
+}
+
 export function useInitializePayment() {
   const client = useQueryClient();
 
   return useMutation<PaymentInit, Error, string>({
     mutationFn: async (orderId) => {
-      const payment = await paymentsApi.initialize(orderId);
+      const payment = await paymentsApi.initialize(orderId, paymentReturnUrl());
       await WebBrowser.openBrowserAsync(payment.checkoutUrl);
 
       return payment;

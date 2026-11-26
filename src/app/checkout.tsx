@@ -263,7 +263,17 @@ export default function CheckoutPage() {
             </Text>
           </Pressable>
 
-          {eventQuery.isPending || ticketsQuery.isPending ? (
+          {eventQuery.isError || ticketsQuery.isError ? (
+  <View className="items-center gap-3 py-20">
+   <Text className="text-base font-semibold text-[#111111] dark:text-[#f5f2ec]">
+    We could not load this cart.
+   </Text>
+   <Text className="text-center text-sm text-[#777773]">
+    The event or its tickets may no longer be available.
+   </Text>
+  </View>
+ ) : Boolean(eventSlug && ticketTypeId) &&
+ (eventQuery.isPending || ticketsQuery.isPending) ? (
             <View className="items-center gap-3 py-20">
               <ActivityIndicator color="#ff775d" />
               <Text className="text-sm text-[#777773]">Preparing your cart…</Text>

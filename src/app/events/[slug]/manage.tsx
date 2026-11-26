@@ -19,6 +19,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import GalleryManager from "@/components/events/gallery-manager";
+
 import {
  useCreateTicketType,
  useEvent,
@@ -315,7 +317,9 @@ export default function ManageEventPage() {
      </View>
 
      <View className="gap-4 rounded-3xl border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-[#151b2e]">
-      <View className="flex-row items-center justify-between">
+      <GalleryManager eventId={event.id} images={event.images} muted={muted} />
+
+ <View className="flex-row items-center justify-between">
        <View className="flex-row items-center gap-2">
         <Ticket size={17} color="#ff775d" />
         <Text className="text-base font-bold text-[#111111] dark:text-[#f5f2ec]">
